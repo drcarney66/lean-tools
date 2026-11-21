@@ -42,6 +42,7 @@ enum Mode {
 struct Cli {
   mode: Mode,
   out_dir: PathBuf,
+  viewer_dir: Option<PathBuf>,
   project_lake: Option<PathBuf>,
   no_project: bool,
   external_lakes: Vec<PathBuf>,
@@ -64,6 +65,7 @@ fn usage() -> &'static str {
 
 options:
   --out DIR               Output site directory (default: build/views)
+  --viewer-dir DIR        Override static viewer assets directory
   --project-lake DIR      Operating Lake project root (default: cwd if lakefile exists)
   --no-project            Do not auto-discover operating project modules
   --lake DIR              Add external Lake project (.lake/build/lib/lean + source maps)
@@ -88,6 +90,7 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
     other => return Err(format!("unknown subcommand '{other}'\n\n{}", usage())),
   };
   let mut out_dir = PathBuf::from("build/views");
+  let mut viewer_dir = None;
   let mut project_lake = None;
   let mut no_project = false;
   let mut external_lakes = Vec::new();
@@ -107,6 +110,10 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
       "--out" => {
         i += 1;
         out_dir = PathBuf::from(args.get(i).ok_or("--out requires a directory")?);
+      }
+      "--viewer-dir" => {
+        i += 1;
+        viewer_dir = Some(PathBuf::from(args.get(i).ok_or("--viewer-dir requires a directory")?));
       }
       "--project-lake" => {
         i += 1;
@@ -161,6 +168,7 @@ fn parse_cli(args: &[String]) -> Result<Cli, String> {
   Ok(Cli {
     mode,
     out_dir,
+    viewer_dir,
     project_lake,
     no_project,
     external_lakes,
@@ -203,6 +211,17 @@ fn collect_lake_workspace(
   if build_ir.is_dir() && !lib_dirs.contains(&build_ir) {
     lib_dirs.push(build_ir);
   }
+  let (libs, _exes) = parse_lakefile_targets(lake_root);
+  for (lib_name, src_dir) in libs {
+    let dir = if src_dir.is_empty() || src_dir == "." {
+      lake_root.to_path_buf()
+    } else {
+      lake_root.join(&src_dir)
+    };
+    if dir.is_dir() {
+      src_maps.push((lib_name, dir));
+    }
+  }
   if let Ok(entries) = fs::read_dir(lake_root) {
     for ent in entries.flatten() {
       let path = ent.path();
@@ -242,8 +261,17 @@ fn collect_lake_workspace(
   }
 }
 
-fn lean_sysroot_libdir() -> Option<PathBuf> {
-  let out = Command::new("lean").arg("--print-libdir").output().ok()?;
+fn lean_sysroot_libdir(repo_root: &Path, project_lake: Option<&Path>) -> Option<PathBuf> {
+  if let Ok(sr) = env::var("LEAN_SYSROOT")
+    && !sr.is_empty()
+  {
+    let libdir = PathBuf::from(&sr).join("lib/lean");
+    if libdir.is_dir() {
+      return Some(libdir);
+    }
+  }
+  let lean_bin = find_tool_bin("lean", repo_root, project_lake)?;
+  let out = Command::new(lean_bin).arg("--print-libdir").output().ok()?;
   if !out.status.success() {
     return None;
   }
@@ -293,28 +321,47 @@ fn walk_irs_under(root: &Path, dir: &Path, out: &mut Vec<String>) {
   }
 }
 
-fn parse_lakefile_targets(lake_root: &Path) -> (Vec<String>, Vec<String>) {
-  let mut libs = Vec::new();
+fn parse_lakefile_targets(lake_root: &Path) -> (Vec<(String, String)>, Vec<String>) {
+  let mut libs: Vec<(String, String)> = Vec::new();
   let mut exes = Vec::new();
   let Ok(toml) = fs::read_to_string(lake_root.join("lakefile.toml")) else {
     return (libs, exes);
   };
-  #[derive(Clone, Copy)]
+  #[derive(Clone, Copy, PartialEq, Eq)]
   enum Sec {
-    None,
+    Top,
     Lib,
     Exe,
+    Other,
   }
-  let mut sec = Sec::None;
+  let mut sec = Sec::Top;
+  let mut default_src_dir = ".".to_string();
+  let mut cur_lib_name: Option<String> = None;
+  let mut cur_lib_src_dir: Option<String> = None;
+  let flush_lib = |libs: &mut Vec<(String, String)>,
+                   name: &mut Option<String>,
+                   src_dir: &mut Option<String>,
+                   default_dir: &str| {
+    let dir = src_dir.take().unwrap_or_else(|| default_dir.to_string());
+    if let Some(n) = name.take() {
+      libs.push((n, dir));
+    }
+  };
   for line in toml.lines() {
     let t = line.trim();
+    if t.is_empty() || t.starts_with('#') {
+      continue;
+    }
     if t.starts_with('[') {
+      if sec == Sec::Lib {
+        flush_lib(&mut libs, &mut cur_lib_name, &mut cur_lib_src_dir, &default_src_dir);
+      }
       sec = if t == "[[lean_lib]]" {
         Sec::Lib
       } else if t == "[[lean_exe]]" {
         Sec::Exe
       } else {
-        Sec::None
+        Sec::Other
       };
       continue;
     }
@@ -326,9 +373,16 @@ fn parse_lakefile_targets(lake_root: &Path) -> (Vec<String>, Vec<String>) {
       Some(rest[..end].to_string())
     };
     match sec {
+      Sec::Top => {
+        if let Some(dir) = extract_quoted("srcDir") {
+          default_src_dir = dir;
+        }
+      }
       Sec::Lib => {
         if let Some(name) = extract_quoted("name") {
-          libs.push(name);
+          cur_lib_name = Some(name);
+        } else if let Some(dir) = extract_quoted("srcDir") {
+          cur_lib_src_dir = Some(dir);
         }
       }
       Sec::Exe => {
@@ -336,8 +390,11 @@ fn parse_lakefile_targets(lake_root: &Path) -> (Vec<String>, Vec<String>) {
           exes.push(root);
         }
       }
-      Sec::None => {}
+      Sec::Other => {}
     }
+  }
+  if sec == Sec::Lib {
+    flush_lib(&mut libs, &mut cur_lib_name, &mut cur_lib_src_dir, &default_src_dir);
   }
   (libs, exes)
 }
@@ -348,7 +405,7 @@ fn discover_project_modules(lake_root: &Path) -> Vec<String> {
   walk_oleans_under(&build_lib, &build_lib, &mut mods);
   let (libs, exes) = parse_lakefile_targets(lake_root);
   if !libs.is_empty() {
-    mods.retain(|m| libs.iter().any(|l| m == l || m.starts_with(&format!("{l}."))));
+    mods.retain(|m| libs.iter().any(|(l, _)| m == l || m.starts_with(&format!("{l}."))));
   }
   if !exes.is_empty() {
     mods.retain(|m| !exes.iter().any(|e| m == e || m.starts_with(&format!("{e}."))));
@@ -439,6 +496,21 @@ fn find_repo_root(project_lake: Option<&Path>) -> PathBuf {
 
 fn find_tool_bin(name: &str, repo_root: &Path, project_lake: Option<&Path>) -> Option<PathBuf> {
   let mut candidates = Vec::new();
+  if let Ok(bin_dir) = env::var("LEAN_TOOLS_BIN_DIR")
+    && !bin_dir.is_empty()
+  {
+    candidates.push(PathBuf::from(bin_dir).join(name));
+  }
+  if let Ok(exe) = env::current_exe() {
+    if let Some(dir) = exe.parent() {
+      candidates.push(dir.join(name));
+    }
+    if let Ok(canon) = fs::canonicalize(&exe)
+      && let Some(dir) = canon.parent()
+    {
+      candidates.push(dir.join(name));
+    }
+  }
   if let Some(p) = project_lake {
     candidates.push(p.join(".lake/build/bin").join(name));
   }
@@ -454,8 +526,47 @@ fn find_tool_bin(name: &str, repo_root: &Path, project_lake: Option<&Path>) -> O
   Some(PathBuf::from(name))
 }
 
-fn copy_viewer_assets(repo_root: &Path, out_dir: &Path) -> Result<(), String> {
-  let viewer_dir = repo_root.join("viewer");
+fn find_viewer_dir(cli_viewer_dir: Option<&Path>, repo_root: &Path) -> Result<PathBuf, String> {
+  if let Some(d) = cli_viewer_dir {
+    if d.is_dir() {
+      return Ok(d.to_path_buf());
+    }
+    return Err(format!("--viewer-dir directory not found: {}", d.display()));
+  }
+  if let Ok(d) = env::var("LEAN_TOOLS_VIEWER_DIR")
+    && !d.is_empty()
+  {
+    let p = PathBuf::from(d);
+    if p.is_dir() {
+      return Ok(p);
+    }
+  }
+  if let Ok(exe) = env::current_exe() {
+    let canon = fs::canonicalize(&exe).ok();
+    for start in [Some(exe), canon].into_iter().flatten() {
+      for anc in start.ancestors() {
+        let share_v = anc.join("share/lean-tools/viewer");
+        if share_v.is_dir() {
+          return Ok(share_v);
+        }
+        let repo_v = anc.join("viewer");
+        if repo_v.is_dir() {
+          return Ok(repo_v);
+        }
+      }
+    }
+  }
+  let repo_v = repo_root.join("viewer");
+  if repo_v.is_dir() {
+    return Ok(repo_v);
+  }
+  Err(format!(
+    "viewer assets directory not found (checked --viewer-dir, LEAN_TOOLS_VIEWER_DIR, exe ancestors, and {})",
+    repo_v.display()
+  ))
+}
+
+fn copy_viewer_assets(viewer_dir: &Path, out_dir: &Path) -> Result<(), String> {
   if !viewer_dir.is_dir() {
     return Err(format!("viewer assets directory not found: {}", viewer_dir.display()));
   }
@@ -463,8 +574,11 @@ fn copy_viewer_assets(repo_root: &Path, out_dir: &Path) -> Result<(), String> {
   for fname in VIEWER_FILES {
     let src = viewer_dir.join(fname);
     let dst = out_dir.join(fname);
-    fs::copy(&src, &dst)
-      .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
+    let bytes = fs::read(&src).map_err(|e| format!("read {}: {e}", src.display()))?;
+    if dst.exists() {
+      let _ = fs::remove_file(&dst);
+    }
+    fs::write(&dst, bytes).map_err(|e| format!("write {}: {e}", dst.display()))?;
   }
   Ok(())
 }
@@ -584,7 +698,9 @@ fn run_export_ndjson_for_mod(
   fs::create_dir_all(&export_dir).map_err(|e| format!("{}: {e}", export_dir.display()))?;
   let ndjson_path = export_dir.join(format!("{mod_name}.ndjson"));
 
-  let mut cmd = Command::new("lean4export");
+  let lean4export_bin =
+    find_tool_bin("lean4export", repo_root, project_lake).unwrap_or_else(|| PathBuf::from("lean4export"));
+  let mut cmd = Command::new(lean4export_bin);
   cmd.arg(mod_name).env("LEAN_PATH", lean_path_env);
   if !names.is_empty() {
     cmd.arg("--").args(&names);
@@ -801,7 +917,8 @@ fn run_main(cli: Cli) -> Result<(), String> {
     _ => None,
   };
   let repo_root = find_repo_root(project_lake.as_deref());
-  copy_viewer_assets(&repo_root, &cli.out_dir)?;
+  let viewer_dir = find_viewer_dir(cli.viewer_dir.as_deref(), &repo_root)?;
+  copy_viewer_assets(&viewer_dir, &cli.out_dir)?;
 
   let mut manifest = SiteManifest::load_existing(&cli.out_dir);
 
@@ -823,15 +940,26 @@ fn run_main(cli: Cli) -> Result<(), String> {
     collect_lake_workspace(proj, &mut lib_dirs, &mut src_maps);
   }
 
-  let mut search_dirs = lib_dirs.clone();
-  if let Ok(lp) = env::var("LEAN_PATH") {
-    for part in env::split_paths(&lp) {
-      if part.is_dir() && !search_dirs.contains(&part) {
-        search_dirs.push(part);
-      }
+  let lean_path_dirs: Vec<PathBuf> = env::var("LEAN_PATH")
+    .ok()
+    .map(|lp| env::split_paths(&lp).filter(|p| p.is_dir()).collect())
+    .unwrap_or_default();
+  for part in &lean_path_dirs {
+    if part.ends_with(".lake/build/lib/lean")
+      && let Some(root) = part.ancestors().nth(4)
+      && is_lake_dir(root)
+    {
+      collect_lake_workspace(root, &mut lib_dirs, &mut src_maps);
     }
   }
-  if let Some(sys_lib) = lean_sysroot_libdir()
+
+  let mut search_dirs = lib_dirs.clone();
+  for part in lean_path_dirs {
+    if !search_dirs.contains(&part) {
+      search_dirs.push(part);
+    }
+  }
+  if let Some(sys_lib) = lean_sysroot_libdir(&repo_root, project_lake.as_deref())
     && !search_dirs.contains(&sys_lib)
   {
     search_dirs.push(sys_lib);

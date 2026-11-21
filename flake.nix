@@ -4,7 +4,7 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, ... }:
     let
       leanVersion = "4.35.0";
 
@@ -66,16 +66,134 @@
             libraries = [ pkgs.leanPackages.mathlib ];
           };
         };
+      mkSuite =
+        pkgs:
+        let
+          tools = checkTools pkgs;
+          lt = import ./nix/lean-tools.nix {
+            inherit (pkgs) lib;
+            inherit pkgs;
+            leanScope = leanSet pkgs;
+            inherit (tools) lean4export nanoda;
+          };
+        in
+        {
+          inherit tools lt;
+        };
     in
     {
-      packages = forAllSystems checkTools;
+      packages = forAllSystems (
+        pkgs:
+        let
+          inherit (mkSuite pkgs) tools lt;
+        in
+        {
+          default = lt.lean-tools;
+          inherit (lt)
+            lean-tools
+            lean-tools-cli
+            lean-tools-helpers
+            viewer-assets
+            samples
+            views
+            ;
+          inherit (tools)
+            lean4export
+            nanoda
+            exports
+            exports-big
+            exports-mathlib
+            ;
+        }
+      );
+
+      lib = forAllSystems (
+        pkgs:
+        let
+          inherit (mkSuite pkgs) lt;
+        in
+        {
+          inherit (lt) mkViews;
+          inherit (leanSet pkgs) buildLakePackage;
+        }
+      );
+
+      apps = forAllSystems (
+        pkgs:
+        let
+          inherit (mkSuite pkgs) lt;
+          serveApp = pkgs.writeShellApplication {
+            name = "lean-tools-serve";
+            runtimeInputs = [ pkgs.python3 ];
+            text = ''
+              port="''${PORT:-8000}"
+              exec python3 -m http.server -d ${lt.views} "$port"
+            '';
+          };
+        in
+        {
+          default = {
+            type = "app";
+            program = "${lt.lean-tools}/bin/lean-tools";
+            meta.description = "Lean Tools CLI for semantic, .olean, .ir, and .ndjson viewers";
+          };
+          lean-tools = {
+            type = "app";
+            program = "${lt.lean-tools}/bin/lean-tools";
+            meta.description = "Lean Tools CLI for semantic, .olean, .ir, and .ndjson viewers";
+          };
+          serve = {
+            type = "app";
+            program = "${serveApp}/bin/lean-tools-serve";
+            meta.description = "Serve the built Lean Tools sample viewer site over HTTP";
+          };
+        }
+      );
+
+      checks = forAllSystems (
+        pkgs:
+        let
+          lib = pkgs.lib;
+          lean = (leanSet pkgs).lean4;
+          inherit (mkSuite pkgs) lt;
+        in
+        assert lib.assertMsg (lean.version == leanVersion)
+          "lean pin drifted: flake.nix wants ${leanVersion}, locked nixpkgs provides ${lean.version}";
+        assert lib.assertMsg (
+          lib.trim (builtins.readFile ./lean-toolchain) == "leanprover/lean4:v${leanVersion}"
+        ) "lean-toolchain does not name Lean ${leanVersion}";
+        {
+          inherit (lt) lean-tools views;
+          clippy = lt.clippyCheck;
+          samples-nanoda = lt.samplesNanodaCheck;
+        }
+      );
+
+      overlays.default =
+        final: _prev:
+        let
+          scope = leanSet final;
+          lean4export = scope.callPackage ./nix/lean4export.nix { };
+          nanoda = final.callPackage ./nix/nanoda.nix { };
+          lt = import ./nix/lean-tools.nix {
+            inherit (final) lib;
+            pkgs = final;
+            leanScope = scope;
+            inherit lean4export nanoda;
+          };
+        in
+        {
+          inherit (lt) lean-tools lean-tools-cli lean-tools-helpers;
+          lean-tools-viewer-assets = lt.viewer-assets;
+          inherit lean4export nanoda;
+        };
 
       devShells = forAllSystems (
         pkgs:
         let
           lib = pkgs.lib;
           lean = (leanSet pkgs).lean4;
-          tools = checkTools pkgs;
+          inherit (mkSuite pkgs) tools;
           vscode = pkgs.vscode-with-extensions.override {
             vscodeExtensions = with pkgs.vscode-extensions; [
               leanprover.lean4

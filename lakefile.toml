@@ -6,6 +6,7 @@ autoImplicit = false
 
 [[lean_lib]]
 name = "Samples"
+srcDir = "examples"
 globs = ["Samples", "Samples.+"]
 
 [[lean_exe]]

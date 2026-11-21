@@ -1,8 +1,9 @@
 # Makefile for lean-tools. Run inside `nix develop`.
 
-.PHONY: all build views check clean
+.PHONY: all build views serve check clean
 
 OUT ?= build/views
+PORT ?= 8000
 EXTRA_ARGS ?=
 
 all: views
@@ -13,6 +14,9 @@ build:
 
 views: build
 	./rust/target/release/lean-tools view --out $(OUT) --export-ndjson $(EXTRA_ARGS)
+
+serve: views
+	python3 -m http.server -d $(OUT) $(PORT)
 
 check: build
 	cargo test --manifest-path rust/Cargo.toml

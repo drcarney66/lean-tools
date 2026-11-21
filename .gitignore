@@ -1,5 +1,7 @@
 /build/
 /.lake/
 /rust/target/
+/result
+/result-*
 .DS_Store
 *.DS_Store
