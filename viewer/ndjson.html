@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.ndjson Export Inspector</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body class="app">
+<header>
+  <div class="bar wide" id="bar1"></div>
+  <div class="bar wide row" id="bar2"></div>
+</header>
+<div class="workspace two-col" id="workspace">
+  <section class="pane" id="declsPane">
+    <div class="pane-head" id="declsHead">Declarations</div>
+    <div class="pane-body pane-pad" id="declsBody"></div>
+  </section>
+  <section class="pane" id="streamPane" style="display: grid; grid-template-rows: auto 1fr 310px;">
+    <div class="pane-head" id="streamHead">NDJSON Lines &amp; Byte Offsets</div>
+    <div class="pane-body" id="streamBody"></div>
+    <div class="pane-body pane-pad" id="lineDetBody" style="border-top: 1px solid var(--line); background: var(--bg);"></div>
+  </section>
+</div>
+<script src="common.js"></script>
+<script src="ndjson.js"></script>
+</body>
+</html>

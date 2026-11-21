@@ -1,0 +1,21 @@
+name = "LeanTools"
+defaultTargets = ["Samples", "olean-extract", "export-names"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "Samples"
+globs = ["Samples", "Samples.+"]
+
+[[lean_exe]]
+name = "olean-extract"
+srcDir = "tools"
+root = "OleanExtract"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "export-names"
+srcDir = "tools"
+root = "ExportNames"
+supportInterpreter = true

@@ -1,0 +1,5 @@
+/build/
+/.lake/
+/rust/target/
+.DS_Store
+*.DS_Store

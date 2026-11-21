@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.ir Byte &amp; Code Inspector</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body class="app">
+<header>
+  <div class="bar wide" id="bar1"></div>
+  <div class="bar wide row" id="bar2"></div>
+</header>
+<div class="workspace ir-col" id="workspace">
+  <aside class="pane">
+    <div class="pane-head" id="sideHead"></div>
+    <div class="pane-body" id="sideBody"></div>
+  </aside>
+  <section class="pane">
+    <div class="pane-head" id="codeHead">Lean IR Declarations</div>
+    <div class="pane-body" id="codeBody"></div>
+  </section>
+  <section class="pane">
+    <div class="pane-head" id="hexHead"></div>
+    <div class="pane-body" id="hexBody"></div>
+  </section>
+  <aside class="pane">
+    <div class="pane-head" id="detHead">Object / Byte Inspector</div>
+    <div class="pane-body pane-pad" id="detBody"></div>
+  </aside>
+</div>
+<script src="common.js"></script>
+<script src="ir-bytes.js"></script>
+</body>
+</html>
