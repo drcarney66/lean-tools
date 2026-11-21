@@ -74,7 +74,7 @@ options:
   --core-roots R1,R2,...  Core namespace roots for semantic closure
   --core-mods M1,M2,...   Whole core modules for semantic closure
   --no-core               Skip core Init closure extraction
-  --export-ndjson         Also export modules via lean4export and build .ndjson dumps
+  --export-ndjson         Also export modules via leanexport and build .ndjson dumps
   --clean                 Remove existing outdir/data before building"
 }
 
@@ -666,6 +666,29 @@ fn process_ir_for_module(
   Ok(())
 }
 
+fn find_leanexport_bin(repo_root: &Path, project_lake: Option<&Path>) -> PathBuf {
+  if let Ok(sr) = env::var("LEAN_SYSROOT")
+    && !sr.is_empty()
+  {
+    let cand = PathBuf::from(sr).join("bin/leanexport");
+    if cand.is_file() {
+      return cand;
+    }
+  }
+  if let Ok(path_os) = env::var("PATH") {
+    for bin_name in ["leanexport", "lean4export"] {
+      for dir in env::split_paths(&path_os) {
+        let cand = dir.join(bin_name);
+        if cand.is_file() {
+          return cand;
+        }
+      }
+    }
+  }
+  find_tool_bin("leanexport", repo_root, project_lake)
+    .unwrap_or_else(|| PathBuf::from("leanexport"))
+}
+
 fn run_export_ndjson_for_mod(
   out_dir: &Path,
   mod_name: &str,
@@ -698,19 +721,18 @@ fn run_export_ndjson_for_mod(
   fs::create_dir_all(&export_dir).map_err(|e| format!("{}: {e}", export_dir.display()))?;
   let ndjson_path = export_dir.join(format!("{mod_name}.ndjson"));
 
-  let lean4export_bin =
-    find_tool_bin("lean4export", repo_root, project_lake).unwrap_or_else(|| PathBuf::from("lean4export"));
-  let mut cmd = Command::new(lean4export_bin);
+  let leanexport_bin = find_leanexport_bin(repo_root, project_lake);
+  let mut cmd = Command::new(leanexport_bin);
   cmd.arg(mod_name).env("LEAN_PATH", lean_path_env);
   if !names.is_empty() {
     cmd.arg("--").args(&names);
   }
   let exp_out = cmd
     .output()
-    .map_err(|e| format!("lean4export {mod_name}: {e}"))?;
+    .map_err(|e| format!("leanexport {mod_name}: {e}"))?;
   if !exp_out.status.success() {
     return Err(format!(
-      "lean4export {mod_name} failed: {}",
+      "leanexport {mod_name} failed: {}",
       String::from_utf8_lossy(&exp_out.stderr)
     ));
   }

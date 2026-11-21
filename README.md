@@ -1,6 +1,6 @@
 # Lean Tools
 
-Static viewers and byte-by-byte binary inspectors for Lean `4.35.0` compiled artifacts (`.olean`, `.olean.server`, `.olean.private`, `.ir`, `.ir.sig`) and `lean4export` `.ndjson` exports, built in Lean 4 + dependency-free Rust with Nix-pinned tooling.
+Static viewers and byte-by-byte binary inspectors for Lean `4.35.0` compiled artifacts (`.olean`, `.olean.server`, `.olean.private`, `.ir`, `.ir.sig`) and `leanexport` `.ndjson` exports, built in Lean 4 + dependency-free Rust with Nix-pinned tooling.
 
 ## Overview & Viewers
 
@@ -19,7 +19,7 @@ Cross-viewer navigation links constants, IR declarations, `.olean` heap objects,
 
 ## Quick Start & Pinned Nix Dev Shell
 
-All required tools (`Lean 4.35.0`, `lake`, `lean4export`, `nanoda_bin`, `rustc`, `cargo`, `clippy`, `rustfmt`, `python3`, `git`, `make`) come from the flake's dev shell. Create and refresh the pinned profile once (and whenever `flake.nix` or `flake.lock` changes):
+All required tools (`Lean 4.35.0`, `lake`, bundled `leanexport`, `rustc`, `cargo`, `clippy`, `rustfmt`, `python3`, `git`, `make`) come from the flake's dev shell. Create and refresh the pinned profile once (and whenever `flake.nix` or `flake.lock` changes):
 
 ```sh
 mkdir -p ~/.local/state/lean-tools
@@ -36,14 +36,14 @@ nix develop ~/.local/state/lean-tools/devshell -c <command>
 
 ## Local Build, Test & Viewer Commands
 
-The `Makefile` wraps the Lean, Rust, Nanoda, and viewer generation steps:
+The `Makefile` wraps the Lean, Rust, and viewer generation steps:
 
 ```sh
 # Build Lean helpers/samples (lake build) and Rust CLI (cargo build --release)
 nix develop ~/.local/state/lean-tools/devshell -c make build
 
 # Run full local test suite: build, cargo test, clippy (-D warnings),
-# export-names + lean4export + nanoda_bin verification on Samples.Basic & Samples.ModIR
+# and end-to-end viewer + .ndjson generation into build/check/views
 nix develop ~/.local/state/lean-tools/devshell -c timeout 300 make check
 
 # Generate the static viewer site into build/views/ (with .ndjson exports)
@@ -63,7 +63,7 @@ nix develop ~/.local/state/lean-tools/devshell -c make clean
 
 You can also open `build/views/index.html` directly in your browser over `file://` without running an HTTP server.
 
-To run the full Nix flake validation suite (builds `lean-tools`, `clippy`, `samples-nanoda`, `views`, and checks all flake outputs):
+To run the full Nix flake validation suite (builds `lean-tools`, `clippy`, and `views`, and checks all flake outputs):
 
 ```sh
 nix flake check --no-write-lock-file
@@ -102,7 +102,7 @@ Options:
 | `--core-roots R1,R2,...` | Core `Init` namespace roots for semantic closure (defaults to `Nat,List,Option,Bool,Eq`) |
 | `--core-mods M1,M2,...` | Whole core modules for semantic closure (defaults to `Init.Prelude`) |
 | `--no-core` | Skip core `Init` closure extraction |
-| `--export-ndjson` | Also export queued modules via `lean4export` and generate `.ndjson` dumps |
+| `--export-ndjson` | Also export queued modules via `leanexport` and generate `.ndjson` dumps |
 | `--clean` | Remove existing `DIR/data` before building |
 
 Environment variables recognized by the binary: `LEAN_TOOLS_VIEWER_DIR`, `LEAN_TOOLS_BIN_DIR`, `LEAN_SYSROOT`, and `LEAN_PATH` (compiled Nix `buildLakePackage` entries on `LEAN_PATH` automatically register `.ir` and `.lean` source maps).
@@ -147,18 +147,12 @@ Add `lean-tools` as a flake input:
 }
 ```
 
-### Exposed Flake Outputs (`aarch64-darwin`, `aarch64-linux`, `x86_64-darwin`, `x86_64-linux`)
+### Exposed Flake Outputs (`aarch64-darwin`, `aarch64-linux`, `x86_64-linux`)
 
 - **`packages.<system>`**:
-  - `default` / `lean-tools`: Self-contained `lean-tools` CLI wrapped with `olean-extract`, `export-names`, `viewer-assets`, `lean4`, and `lean4export`.
-  - `lean-tools-cli`: Unwrapped Rust CLI binary.
-  - `lean-tools-helpers`: Lean helper executables (`olean-extract`, `export-names`).
-  - `viewer-assets`: Static HTML/JS/CSS viewer directory under `share/lean-tools/viewer`.
+  - `default` / `lean-tools`: Self-contained `lean-tools` CLI wrapped with `olean-extract`, `export-names`, static viewer assets, and Lean `4.35.0` (`lean`, `leanexport`).
   - `samples`: Built Lean `Samples` library derivation (`examples/`).
   - `views`: Pre-built sample viewer site generated with `mkViews`.
-  - `lean4export`: Standalone wrapped `lean4export` (`lean4` `4.35.0`).
-  - `nanoda`: Independent Rust kernel checker (`nanoda_bin`).
-  - `exports`, `exports-big`, `exports-mathlib`: Pre-exported standard/Lean/Mathlib `.ndjson` store derivations.
 - **`lib.<system>`**:
   - `buildLakePackage`: Nixpkgs Lake builder scoped to Lean `4.35.0`.
   - `mkViews`: Derivation builder generating a complete static viewer site inside the Nix store. Parameters:
@@ -174,9 +168,9 @@ Add `lean-tools` as a flake input:
     - `coreRoots ? null`
     - `coreMods ? null`
     - `extraArgs ? [ ]`
-- **`overlays.default`**: Adds `lean-tools`, `lean-tools-cli`, `lean-tools-helpers`, `lean-tools-viewer-assets`, `lean4export`, and `nanoda` to `pkgs`.
-- **`apps.<system>`**: `default` / `lean-tools` (runs the CLI) and `serve` (serves `packages.<system>.views` on `$PORT`, default `8000`).
-- **`checks.<system>`**: `lean-tools`, `clippy`, `samples-nanoda`, `views`.
+- **`overlays.default`**: Adds `lean-tools` to `pkgs`.
+- **`apps.<system>`**: `default` (runs the CLI) and `serve` (serves `packages.<system>.views` on `$PORT`, default `8000`).
+- **`checks.<system>`**: `lean-tools`, `clippy`, `views`.
 
 ### Example: Downstream Flake Building Static Views for a Lean Package
 
@@ -185,7 +179,6 @@ Add `lean-tools` as a flake input:
   outputs = { self, nixpkgs, lean-tools, ... }:
     let
       system = "aarch64-darwin";
-      pkgs = nixpkgs.legacyPackages.${system};
       ltLib = lean-tools.lib.${system};
       myLeanPkg = ltLib.buildLakePackage {
         pname = "my-lean-pkg";
@@ -211,9 +204,9 @@ Add `lean-tools` as a flake input:
 ## Repository Layout
 
 - `examples/`: Sample Lean modules (`Samples.lean`, `Samples/Basic.lean`, `Samples/ModIR.lean`) built via `srcDir = "examples"`.
-- `tools/`: Lean extraction utilities (`OleanExtract.lean`, `ExportNames.lean`) and Nanoda config (`nanoda.json`).
+- `tools/`: Lean extraction utilities (`OleanExtract.lean`, `ExportNames.lean`).
 - `rust/`: Zero-dependency Rust CLI (`Cargo.toml`, `src/`) handling `.olean` / `.ir` byte parsing, `.ndjson` indexing, manifest generation, and orchestration.
 - `viewer/`: Generic static HTML/JS/CSS viewer assets (`index`, `module`, `olean-bytes`, `ir-bytes`, `ndjson`, `common`).
-- `nix/`: Nix derivations (`lean-tools.nix`, `lean4export.nix`, `nanoda.nix`, `exports.nix`).
+- `nix/`: Nix package and `mkViews` definitions (`lean-tools.nix`).
 - `flake.nix`, `flake.lock`, `lean-toolchain`: Nix flake targets and pinned Lean `4.35.0` environment.
 - `lakefile.toml`, `lake-manifest.json`, `Makefile`, `AGENTS.md`: Lake project definition, build orchestration, and repository conventions.

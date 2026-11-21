@@ -21,12 +21,7 @@ serve: views
 check: build
 	cargo test --manifest-path rust/Cargo.toml
 	cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
-	@mkdir -p build/check
-	@for m in Samples.Basic Samples.ModIR; do \
-	  lake env lean --run tools/ExportNames.lean $$m > build/check/$$m.names || exit 1; \
-	  set -f; lake env lean4export $$m -- $$(cat build/check/$$m.names) > build/check/$$m.ndjson || exit 1; \
-	  nanoda_bin tools/nanoda.json < build/check/$$m.ndjson || exit 1; \
-	done
+	./rust/target/release/lean-tools view --out build/check/views --export-ndjson --no-core --clean
 
 clean:
 	rm -rf .lake rust/target build

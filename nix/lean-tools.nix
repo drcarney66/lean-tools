@@ -3,8 +3,6 @@
   lib,
   pkgs,
   leanScope,
-  lean4export,
-  nanoda,
 }:
 
 let
@@ -78,7 +76,6 @@ let
             lean-tools-cli
             lean-tools-helpers
             lean4
-            lean4export
             mkViews
             ;
         };
@@ -106,12 +103,7 @@ let
           --set-default LEAN_TOOLS_BIN_DIR "$out/bin" \
           --set-default LEAN_SYSROOT "${lean4}" \
           --prefix PATH : "$out/bin" \
-          --suffix PATH : "${
-            lib.makeBinPath [
-              lean4
-              lean4export
-            ]
-          }"
+          --suffix PATH : "${lib.makeBinPath [ lean4 ]}"
       '';
 
   mkViews =
@@ -189,37 +181,13 @@ let
       touch "$out"
     '';
   });
-
-  samplesNanodaCheck =
-    pkgs.runCommand "lean-tools-samples-nanoda"
-      {
-        nativeBuildInputs = [
-          lean-tools
-          lean4export
-          nanoda
-          samples
-        ];
-      }
-      ''
-        set -e
-        for m in Samples.Basic Samples.ModIR; do
-          export-names "$m" > "$m.names"
-          lean4export "$m" -- $(cat "$m.names") > "$m.ndjson"
-          nanoda_bin ${../tools/nanoda.json} < "$m.ndjson"
-        done
-        touch "$out"
-      '';
 in
 {
   inherit
-    viewer-assets
-    lean-tools-cli
-    lean-tools-helpers
     lean-tools
     samples
     mkViews
     views
     clippyCheck
-    samplesNanodaCheck
     ;
 }

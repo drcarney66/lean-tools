@@ -1,8 +1,8 @@
 # Working in this repository
 
-- Every tool comes from the flake's dev shell (`Lean 4.35.0`, `lake`, `lean4export`, `nanoda_bin`,
-  `rustc`, `cargo`, `clippy`, `rustfmt`, `python3`, `git`, `make`); run commands in its pinned
-  profile, never a plain `nix develop` and never a tool from outside it:
+- Every tool comes from the flake's dev shell (`Lean 4.35.0`, `lake`, bundled `leanexport`, `rustc`,
+  `cargo`, `clippy`, `rustfmt`, `python3`, `git`, `make`); run commands in its pinned profile,
+  never a plain `nix develop` and never a tool from outside it:
   `nix develop ~/.local/state/lean-tools/devshell -c <command>`.
 - Create or refresh the pinned profile once, and whenever `flake.nix` or `flake.lock` changes:
   `mkdir -p ~/.local/state/lean-tools && nix develop --profile ~/.local/state/lean-tools/devshell -c true`.
@@ -17,7 +17,8 @@
 - `rust/` uses Rust `std` only (zero external Cargo dependencies) so builds are fast, offline, and
   reproducible inside Nix.
 - Run Lean builds and exports under a `timeout`; sample/test Lean proofs depend only on `propext`
-  and `Quot.sound` (`make check` verifies with `nanoda_bin` and runs `cargo test` + `clippy`).
+  and `Quot.sound` (`make check` runs `cargo test`, `clippy -D warnings`, and
+  `lean-tools view --export-ndjson --no-core` into `build/check/views`).
 - Generic static viewer files live in `viewer/`:
   - `index.html` / `index.js`: hub index across operating project, external libraries, core closure, and `.ndjson` exports
   - `module.html` / `module.js`: semantic constant viewer (`?m=<Module>#<Const>`)
@@ -33,13 +34,9 @@
   module names) passed to `lean-tools view | olean | ir | ndjson` (use `--viewer-dir <DIR>` or
   `LEAN_TOOLS_VIEWER_DIR` to override viewer asset lookup).
 - Nix flake build targets for downstream flake imports live in `flake.nix` and `nix/lean-tools.nix`:
-  - `packages.<system>`: `default` (`lean-tools`), `lean-tools`, `lean-tools-cli`,
-    `lean-tools-helpers`, `viewer-assets`, `samples`, `views`, `lean4export`, `nanoda`, `exports`,
-    `exports-big`, `exports-mathlib`
+  - `packages.<system>`: `default` (`lean-tools`), `lean-tools`, `samples`, `views`
   - `lib.<system>`: `mkViews` (builds a Nix derivation of static viewer HTML/data for external Lake
     packages/libraries) and `buildLakePackage` (pinned to Lean `4.35.0`)
-  - `overlays.default`: adds `lean-tools`, `lean-tools-cli`, `lean-tools-helpers`,
-    `lean-tools-viewer-assets`, `lean4export`, and `nanoda`
-  - `apps.<system>`: `default` / `lean-tools` and `serve` (serves `packages.<system>.views` on
-    `$PORT`, default `8000`)
-  - `checks.<system>`: `lean-tools`, `clippy`, `samples-nanoda`, `views` (`nix flake check`).
+  - `overlays.default`: adds `lean-tools`
+  - `apps.<system>`: `default` and `serve` (serves `packages.<system>.views` on `$PORT`, default `8000`)
+  - `checks.<system>`: `lean-tools`, `clippy`, `views` (`nix flake check`).
